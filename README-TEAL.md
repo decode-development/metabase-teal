@@ -18,7 +18,7 @@ No functional changes are made to the core Metabase product. All upstream featur
 | Accent gold | `#E2B018` | Warnings and highlights |
 | Accent cream | `#FDF0C8` | Warning backgrounds |
 
-All colour references in the UI are CSS variables that derive from a single `--mb-color-brand` value. Changing the two files below is sufficient to retheme the entire application.
+Brand-tinted colours in the UI derive from a single `--mb-color-core-brand` value, which upstream generates from the `brand` theme key — so overriding `brand` cascades through the whole brand ramp. Changing the theme files below (plus the font setting) is sufficient to retheme the entire application.
 
 **Modified files:**
 - `frontend/src/metabase/ui/colors/constants/themes/light.ts`
@@ -57,13 +57,45 @@ These are shared upstream components (not isolated Teal files), so they can conf
 
 ## Versioning
 
-This fork makes cosmetic changes only and tracks upstream Metabase release-for-release. It uses upstream version tags directly (e.g. `v0.61.2`) — there is no independent versioning scheme. Docker images are published under the same tag, so the image version always corresponds exactly to the underlying Metabase version.
+This fork uses upstream version tags directly (e.g. `v0.64.14`) — there is no independent versioning scheme. An image's tag is the upstream version it was built on, so the image version always corresponds exactly to the underlying Metabase version. See [Release lines](#release-lines) for which ref produces which image.
 
 ---
 
 ## Upstream
 
-This fork syncs to the latest upstream release tag daily, merging it into `master` so our Teal commits always sit on top of a known-stable release.
+`master` tracks the newest upstream Metabase release. Rather than *merging* upstream into `master`, it **rebases** the handful of Teal commits on top of each new upstream release tag, so `master` stays a clean, linear history:
+
+```
+<upstream release tag>  ──►  Apply Teal branding  ──►  <automation commits>   (master)
+```
+
+This is a **rebasing fork**: every sync rewrites `master` — our commits get new SHAs on top of the newer upstream base — and force-pushes it. That is expected and normal for this repo. Do not "fix" the history by merging upstream in; that is what created the tangled history this layout replaced.
+
+---
+
+## Release lines
+
+Two kinds of ref produce images:
+
+| Ref | Follows | Rebased | Image tags | Used for |
+|-----|---------|---------|------------|----------|
+| `master` | the newest upstream release | daily, automatically | `:vX.Y.Z` and `:latest` | trying the newest release |
+| `teal-lts-vX.Y.Z` | one upstream LTS release line | by hand, per patch release | `:vX.Y.Z` only | production |
+
+The newest upstream release is often not an LTS one. Upstream supports an LTS release for at least 14 months and other releases for about two (see [Metabase's version support](https://www.metabase.com/version-support)), and `master` moves to each new release as it ships. Production therefore pins an image built from a release-line branch, never `:latest`.
+
+The daily sync only touches `master`. To move a release line to a new patch release, rebase its branch by hand and dispatch the publish workflow on it. From `vX.Y.A` to `vX.Y.B`:
+
+```bash
+git fetch origin && git fetch upstream tag vX.Y.B --no-tags
+git checkout -b teal-lts-vX.Y.B origin/teal-lts-vX.Y.A
+git rebase --onto vX.Y.B vX.Y.A
+git range-diff vX.Y.A..origin/teal-lts-vX.Y.A vX.Y.B..HEAD   # every line should be "="
+git push -u origin teal-lts-vX.Y.B
+gh workflow run teal-docker-publish.yml --ref teal-lts-vX.Y.B -f version=vX.Y.B
+```
+
+A new branch per patch release leaves the previous release's branch intact, so its image can always be rebuilt. A conflict is resolved as under [Resolving a sync conflict](#resolving-a-sync-conflict).
 
 ---
 
@@ -74,7 +106,7 @@ This fork syncs to the latest upstream release tag daily, merging it into `maste
 Metabase upstream ships ~100 GitHub Actions workflows. On a fork, all of them are inherited and enabled by default. The enforce workflow disables any workflow whose filename does not start with `teal-`, keeping only this fork's own automations active.
 
 **Triggers:**
-- Automatically on any push to `master` that touches `.github/workflows/` — catches new upstream workflows arriving via a sync merge
+- Automatically on any push to `master` that touches `.github/workflows/` — catches new upstream workflows arriving via a sync
 - Manual dispatch — use this for the **initial bulk disable** after first push
 
 **Initial setup:** after pushing this repository for the first time, run the workflow manually via:
@@ -82,16 +114,56 @@ Metabase upstream ships ~100 GitHub Actions workflows. On a fork, all of them ar
 
 ### Upstream Sync — `teal-sync-upstream-release.yml`
 
-Merges the latest upstream release tag into this fork's `master` daily, keeping Teal commits on top of a known-stable release.
+Daily, rebases this fork's Teal commits on `master` onto the latest upstream release tag (see [Upstream](#upstream)). Release-line branches are not touched (see [Release lines](#release-lines)).
 
 | Outcome | Result |
 |---------|--------|
-| Clean merge | Pushed to `master` automatically; release tag pushed to fork, triggering a Docker build |
-| Merge conflicts | Branch `sync/upstream-YYYY-MM-DD` pushed, PR opened for manual resolution |
+| Clean rebase | `master` is rebased and **force-pushed** automatically; that push to `master` triggers a Docker build |
+| Conflicts | The rebase is aborted and the **job fails**, with a step-by-step resolution runbook in the job summary and an error annotation on the failure notification |
 
 **Trigger:** Daily at 06:00 UTC, and available as a manual trigger.
 
-**Requires:** A repository secret named `SYNC_TOKEN` — a fine-grained PAT scoped to this repo with Contents, Workflows, and Pull Requests read/write permissions.
+**Requires:** A repository secret named `SYNC_TOKEN` — a fine-grained PAT scoped to this repo with **Contents** and **Workflows** read/write permissions. A PAT (rather than the default `GITHUB_TOKEN`) is required because pushes made with `GITHUB_TOKEN` do not trigger other workflows — the force-push to `master` needs to trigger the Docker build.
+
+#### Why conflicts fail the job instead of opening a PR
+
+This is non-standard, so it's worth stating plainly. Landing a sync **rewrites `master`** (rebase + force-push). GitHub's "Merge" button cannot do that: the rebased branch and `master` have diverged history, so GitHub reports the PR as conflicting, and merging it would *duplicate* the Teal commits. A PR from a sync branch is still a good review vehicle, but it is never merged with the button. Issues are disabled on this fork, so the conflict is surfaced by **failing the workflow** — the resolution runbook is written to the run summary — and you land the resolution with a force-push (below).
+
+#### Resolving a sync conflict
+
+The failed run's summary contains the exact commands for that specific release; the shape is always:
+
+```bash
+git fetch origin && git checkout master && git reset --hard origin/master
+git remote add upstream https://github.com/metabase/metabase.git 2>/dev/null || true
+git fetch upstream tag <TAG> --no-tags
+
+# Replay our commits onto the new release (<OLD_BASE> is printed in the summary):
+git rebase --onto <TAG> <OLD_BASE>
+# ...resolve the conflicts (see below), then:
+git add -A && git rebase --continue
+
+# Push to a branch first, not master:
+git push -u origin HEAD:teal-sync-<TAG>
+```
+
+Only files this fork also modifies can conflict — in practice the theme files, the sidebar stylesheet and components, and the email, render and scheduling files listed under [Branding](#branding) and [Functional changes](#functional-changes). Conflicts come in two kinds:
+
+- **Textual** — upstream edited lines next to ours. Resolve key by key, as set out for the theme files below.
+- **Structural** — upstream renamed tokens, or moved or deleted a file one of our commits modifies (git reports `modify/delete`, or the same hunk keeps conflicting). Picking a side either resurrects a dead file or silently drops the patch. Take upstream's version of the file and **re-implement what the patch was for** against the new structure; each section above says what its patch is meant to achieve. Where upstream has moved the code a patch lived in, extend the new shared definition rather than re-creating the old one (for example, schedule validation now lives in one shared schema, so `day-N` is added there).
+
+Note the rollback warning under [Functional changes](#functional-changes) before ever considering dropping the scheduling commit.
+
+**Test before landing.** Run the **Teal Tests** workflow against the branch (*Actions → Teal Tests → Run workflow*, or `gh workflow run teal-test.yml --ref teal-sync-<TAG>`; see [Tests](#tests--teal-testyml)). The tests render nothing, so also check by eye what they cannot: the dark-mode sidebar (selected and hovered rows) and a test subscription email.
+
+**Land it.** Tag the old tip so it can be restored, then force-push the branch over `master`. The push triggers the Docker build:
+
+```bash
+git tag backup/master-<description> origin/master && git push origin backup/master-<description>
+git push --force-with-lease=master:<current master sha> origin teal-sync-<TAG>:master
+```
+
+Squash any review fixes into the commit they belong to first (`git rebase -i --autosquash`), so the stack stays a short, well-named series, and keep the subject `Apply Teal branding` exactly: the sync finds the stack by it.
 
 **Conflict resolution for the theme files:** `light.ts` and `dark.ts` are the files most likely to conflict, because Teal overrides individual colour values on lines next to ones upstream keeps changing. Resolve them key by key rather than taking either side wholesale:
 
@@ -100,6 +172,8 @@ Merges the latest upstream release tag into this fork's `master` daily, keeping 
 - **Check every new upstream key.** A new token built from `baseColors.blue[...]` needs a `brand` or Teal-literal equivalent. Tokens built from `brand` or the neutral `orion` scales need nothing.
 - **Lint header:** Teal's hex literals require `/* eslint-disable metabase/no-color-literals */` at the top of both theme files. Upstream removes it from `light.ts` when it has no literals of its own, so re-add it if a sync drops it.
 - **Verify:** `grep -n "blue\[" frontend/src/metabase/ui/colors/constants/themes/*.ts` should return nothing.
+
+The next daily run (or a re-run) goes green once `<TAG>` is on `master`.
 
 ### Docker Publishing — `teal-docker-publish.yml`
 
@@ -111,8 +185,9 @@ docker pull ghcr.io/decode-development/metabase-teal:v0.61.2  # specific version
 ```
 
 **Triggers:**
-- Push of an upstream release tag to this fork (clean auto-merge path)
-- Merge of a `sync/upstream-*` PR into master (conflict-resolution path)
-- Manual dispatch — accepts an optional version tag, defaults to the current latest upstream release
+- Push to `master` — the clean-sync path force-pushes `master`, which fires this build. (We can't trigger on the release tag: GitHub only runs a workflow that exists at the pushed ref, and the upstream tag commit carries no Teal workflow files.)
+- Manual dispatch — accepts an optional version *label*, defaults to the current latest upstream release
+
+> **Note:** The image is always built from `master` (the branded, rebased tip), never from the upstream tag commit — the tag itself carries no Teal branding. On a `master`-push build the image is labelled with the latest upstream release; on manual dispatch the `version` input labels it. Either way the content is always `master`.
 
 > **Note:** The build compiles the full frontend and backend from source and takes approximately 60–90 minutes on a standard GitHub-hosted runner. Layer caching (`type=gha`) reduces this on subsequent builds where the system setup layers are warm.
