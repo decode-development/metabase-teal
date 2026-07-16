@@ -181,13 +181,13 @@ Builds the Metabase OSS image from the root `Dockerfile` and publishes it to the
 
 ```bash
 docker pull ghcr.io/decode-development/metabase-teal:latest
-docker pull ghcr.io/decode-development/metabase-teal:v0.61.2  # specific version
+docker pull ghcr.io/decode-development/metabase-teal:v0.64.14  # specific version
 ```
 
 **Triggers:**
 - Push to `master` — the clean-sync path force-pushes `master`, which fires this build. (We can't trigger on the release tag: GitHub only runs a workflow that exists at the pushed ref, and the upstream tag commit carries no Teal workflow files.)
-- Manual dispatch — accepts an optional version *label*, defaults to the current latest upstream release
+- Manual dispatch — builds whichever ref it is dispatched on, labelled with the `version` input. The input is optional on `master` (it defaults to the latest upstream release) and **required on any other ref**, such as a release-line branch (see [Release lines](#release-lines)).
 
-> **Note:** The image is always built from `master` (the branded, rebased tip), never from the upstream tag commit — the tag itself carries no Teal branding. On a `master`-push build the image is labelled with the latest upstream release; on manual dispatch the `version` input labels it. Either way the content is always `master`.
+> **Note:** The image is always built from a branded, rebased tip — `master` on a push, or the dispatched ref — never from the upstream tag commit, because the tag itself carries no Teal branding. The `version` only labels the image; the content is that ref's tip. `:latest` moves only for `master`, so a release-line build never overwrites it.
 
-> **Note:** The build compiles the full frontend and backend from source and takes approximately 60–90 minutes on a standard GitHub-hosted runner. Layer caching (`type=gha`) reduces this on subsequent builds where the system setup layers are warm.
+> **Note:** The build compiles the full frontend and backend from source and takes roughly 15–20 minutes on a standard GitHub-hosted runner. Layer caching (`type=gha`) reduces this on subsequent builds where the system setup layers are warm.
