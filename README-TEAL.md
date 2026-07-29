@@ -44,6 +44,14 @@ Upstream's `themes.unit.spec.ts` requires every theme colour that does not deriv
 The default UI font is **Poppins** (already bundled with Metabase upstream). Changed in:
 - `src/metabase/appearance/settings.clj` — `:default "Poppins"`
 
+### Emails and server-rendered output
+
+The theme files above only feed the browser. Emails, the chart images inside them, and the PDF attachment are rendered on the server, which cannot read the frontend theme — so each resolves branding through its own path. Note that `application-colors` is gated behind the `whitelabel` premium feature, so on an OSS build the **defaults** are the only lever.
+
+**Brand colour.** `metabase.appearance.settings/default-application-color` is the single backend source of the teal, and `application-color` falls back to it. That one value reaches email links, section headers, minibars, the dashboard/bell icon PNG, button styles and the OAuth consent page. Keep it in sync with the `core-brand` key in the theme files. The `application-colors` setting itself still calls it `brand`: that is a persisted contract upstream did not change.
+
+The PDF attachment's "Made with Metabase" badge is recoloured in `src/metabase/channel/render/pdf.clj` (`brand-svg-colors`) and `resources/fonts/pdf/metabase_logo_with_text.svg`. Its secondary tint `#ACC4C4` is the teal at the same 35%-over-white ratio that upstream's `#C2DAF0` was of its `#509EE3`, so the logo keeps its visual weight.
+
 ### Dark-mode sidebar legibility
 
 Upstream colours the selected/hover sidebar item's text and icon with the brand colour itself. On our dark theme that is teal-on-teal (the background is a brand tint), so it fails contrast. We point the selected/hover **foreground** at the `text-selected` token (white in dark, neutral in light) while leaving the tinted background as-is. Both the main navigation links and the collection tree share one CSS module, which defines a `--sidebar-accent-color` custom property: `core-brand` normally, `text-selected` while a row is hovered or selected. The row text uses the same token, and the `.icon` and `.toggle` classes colour the icon and expand toggle from the property. They are classes rather than Mantine `c` props because `c` only accepts colour-token names. Patched in:
@@ -159,7 +167,7 @@ git add -A && git rebase --continue
 git push --force-with-lease origin HEAD:master
 ```
 
-Only files this fork also modifies can conflict — in practice the theme files and sidebar components listed under [Branding](#branding), plus the scheduling files listed under [Functional changes](#functional-changes). For the theme files, follow the rules below. For the scheduling patch, keep both sides: the change is additive, so upstream's logic should survive with the `day-N` handling layered back on top — and note the rollback warning in that section before considering dropping the commit.
+Only files this fork also modifies can conflict — in practice the theme files, sidebar components, and email/render files listed under [Branding](#branding), plus the scheduling files listed under [Functional changes](#functional-changes). For the theme files, follow the rules below. For the scheduling patch, keep both sides: the change is additive, so upstream's logic should survive with the `day-N` handling layered back on top — and note the rollback warning in that section before considering dropping the commit.
 
 **Conflict resolution for the theme files:** `light.ts` and `dark.ts` are the files most likely to conflict, because Teal overrides individual colour values on lines next to ones upstream keeps changing. Resolve them key by key rather than taking either side wholesale:
 
