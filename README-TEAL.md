@@ -191,3 +191,11 @@ docker pull ghcr.io/decode-development/metabase-teal:v0.64.14  # specific versio
 > **Note:** The image is always built from a branded, rebased tip — `master` on a push, or the dispatched ref — never from the upstream tag commit, because the tag itself carries no Teal branding. The `version` only labels the image; the content is that ref's tip. `:latest` moves only for `master`, so a release-line build never overwrites it.
 
 > **Note:** The build compiles the full frontend and backend from source and takes roughly 15–20 minutes on a standard GitHub-hosted runner. Layer caching (`type=gha`) reduces this on subsequent builds where the system setup layers are warm.
+
+### Tests — `teal-test.yml`
+
+Runs the backend and frontend test suites that exercise this fork's own patches (scheduling, email and PDF rendering, the brand colour and font, theme and static-viz) against whichever ref you choose. It is **manual only**: nothing here fires on a push or on the daily sync.
+
+> Actions → Teal Tests → Run workflow, then pick the branch.
+
+The inputs let you narrow or widen the run: `backend` and `frontend` switch each job off, `backend-namespaces` and `frontend-specs` choose what runs, and `static-viz` builds the static-viz bundle first (it is enabled automatically for the namespace that needs it). GitHub only offers a manual run for workflows on the default branch, but a dispatch against another ref runs *that ref's* copy of the workflow. Upstream's own test workflows cannot be used here: they are `workflow_call` only, they need Actions variables this fork does not set, and the enforce workflow disables anything not named `teal-*`.
