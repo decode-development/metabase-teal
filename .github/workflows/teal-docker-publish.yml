@@ -1,15 +1,18 @@
 name: Build and Publish Docker Image
 
-# Always builds from master — the branded, rebased tip. The upstream release
-# tag/commit itself carries no Teal branding, so we must NOT build from the tag.
-# The `version` is only the image label; the image content is master.
+# Builds the branded, rebased tip of the ref the run started on — master for the
+# normal flow. The upstream release tag/commit itself carries no Teal branding, so
+# we must NOT build from the tag. The `version` is only the image label; the image
+# content is that ref's tip.
 #
 # Triggers:
 #   1. Push to master — done automatically by teal-sync-upstream-release.yml when
 #      it force-pushes the rebased branded tip after a clean sync. (We can't
 #      trigger on the release tag: GitHub only runs a workflow that exists at the
 #      pushed ref, and the upstream tag commit carries no Teal workflow files.)
-#   2. Manual dispatch — rebuild master, labelled with the given version.
+#   2. Manual dispatch — rebuild the dispatched ref, labelled with the given version.
+#      From a release-line branch (e.g. teal-lts-v0.64.9) the version is required and
+#      `:latest` is not moved; `:latest` follows master only.
 #
 # A push touching only `.github/workflows/**` does not rebuild: the image content
 # would be identical. `paths-ignore` skips only when *every* changed file matches,
@@ -24,13 +27,15 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Image version label (e.g. v0.61.2). Defaults to the current latest upstream release. Content is always built from master."
+        description: "Image version label (e.g. v0.61.2). Defaults to the current latest upstream release on master; required on any other branch. Content is built from the dispatched ref."
         required: false
 
-# One build at a time: a newer master (e.g. the next sync) cancels an in-flight
-# build, so we never publish a stale tip or waste a runner on a superseded one.
+# One build at a time per ref: a newer master (e.g. the next sync) cancels an
+# in-flight master build, so we never publish a stale tip or waste a runner on a
+# superseded one. The group includes the ref so a master build never cancels a
+# build of a long-lived release-line branch (e.g. teal-lts-v0.64.9), or vice versa.
 concurrency:
-  group: teal-docker-publish
+  group: teal-docker-publish-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -53,6 +58,12 @@ jobs:
           if [[ "$EVENT" == "workflow_dispatch" ]]; then
             VERSION="${{ inputs.version }}"
             if [[ -z "$VERSION" ]]; then
+              # Only master tracks the latest upstream release. A branch builds an
+              # older release line, so labelling it "latest upstream" would be wrong.
+              if [[ "${{ github.ref }}" != "refs/heads/master" ]]; then
+                echo "::error::Dispatching from ${{ github.ref }} requires an explicit version input."
+                exit 1
+              fi
               VERSION=$(gh api repos/metabase/metabase/releases/latest --jq '.tag_name')
             fi
             echo "should_build=true"  >> "$GITHUB_OUTPUT"
@@ -82,10 +93,12 @@ jobs:
       packages: write
 
     steps:
-      - name: Checkout master (the branded, rebased tip)
+      # The ref this run was started on: the branded, rebased tip of master for the
+      # normal flow, or a release-line branch when dispatched from one.
+      - name: Checkout the branded, rebased tip
         uses: actions/checkout@v6
         with:
-          ref: master
+          ref: ${{ github.sha }}
 
       # Docker image names must be lowercase; github.repository preserves case.
       - name: Normalise image name
@@ -112,9 +125,11 @@ jobs:
           build-args: |
             MB_EDITION=oss
             VERSION=${{ needs.resolve.outputs.version }}
+          # `:latest` follows master only, so a release-line branch build never
+          # moves it. The empty line when not on master is ignored by the action.
           tags: |
             ${{ steps.image.outputs.name }}:${{ needs.resolve.outputs.version }}
-            ${{ steps.image.outputs.name }}:latest
+            ${{ github.ref == 'refs/heads/master' && format('{0}:latest', steps.image.outputs.name) || '' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -128,7 +143,9 @@ jobs:
             echo "| Tag | Image |"
             echo "|-----|-------|"
             echo "| \`$VERSION\` | \`$IMAGE:$VERSION\` |"
-            echo "| \`latest\`   | \`$IMAGE:latest\`   |"
+            if [[ "${{ github.ref }}" == "refs/heads/master" ]]; then
+              echo "| \`latest\`   | \`$IMAGE:latest\`   |"
+            fi
             echo ""
             echo "\`\`\`bash"
             echo "docker pull $IMAGE:$VERSION"
