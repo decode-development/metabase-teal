@@ -27,10 +27,12 @@
   "Physical font keyword -> classpath resource. The fonts are TrueType (glyf) format, so PDFBox can subset them and
   the output PDF only carries the glyphs actually used.
 
-  Lato regular and bold are preferred, as that's the Metabase UI's main body text, as well as the font for our logo and
-  other branding. Noto Sans has further coverage of Latin accents and special characters, plus Devanagari (Hindi et al),
-  Cyrillic and Greek. Hebrew and Arabic are handled by specific font faces, and finally the per-region Noto Sans
-  JP/KR/SC faces cover Japanese, Korean and Simplified Chinese.
+  Poppins regular and bold are preferred, as that's the UI's main body text and the fork's brand font (see
+  README-TEAL.md). Noto Sans has further coverage of Latin accents and special characters, plus Devanagari (Hindi et
+  al), Cyrillic and Greek -- the last two matter more here than they did with upstream's Lato, which covered them
+  itself; Poppins does not, so they reach the page through the per-glyph fallback in [[load-fonts!]]. Hebrew and
+  Arabic are handled by specific font faces, and finally the per-region Noto Sans JP/KR/SC faces cover Japanese,
+  Korean and Simplified Chinese.
 
   See [[visual-order]] for RTL reordering for Hebrew and Arabic, and for *shaping* of Arabic."
   {:noto-regular     "fonts/pdf/NotoSans-Regular.ttf"
@@ -39,8 +41,8 @@
    :noto-bold-italic "fonts/pdf/NotoSans-BoldItalic.ttf"
    :noto-mono        "fonts/pdf/NotoSansMono-Regular.ttf"
 
-   :brand-regular    "fonts/pdf/Lato-Regular.ttf"
-   :brand-bold       "fonts/pdf/Lato-Bold.ttf"
+   :brand-regular    "fonts/pdf/Poppins-Regular.ttf"
+   :brand-bold       "fonts/pdf/Poppins-Bold.ttf"
 
    :arabic-regular   "fonts/pdf/NotoSansArabic-Regular.ttf"
    :arabic-bold      "fonts/pdf/NotoSansArabic-Bold.ttf"
@@ -66,7 +68,7 @@
   `{:font <PDType0Font> :cmap <CmapLookup>}`. Bound while a document is being rendered, because `PDType0Fonts` are
   tied to a specific `PDDocument`; see [[load-fonts!]].
 
-  Latin keeps the Lato (or Noto Sans) look across all styles; the CJK regional faces are ordered fallbacks so mixed
+  Latin keeps the Poppins (or Noto Sans) look across all styles; the CJK regional faces are ordered fallbacks so mixed
   English/Japanese text renders per-glyph from the right font.
 
   CJK has no italic, so italic CJK falls back to the upright CJK face."

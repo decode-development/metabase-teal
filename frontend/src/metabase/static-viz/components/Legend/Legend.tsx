@@ -2,6 +2,7 @@ import { Group } from "@visx/group";
 import Color from "color";
 
 import { Text } from "metabase/static-viz/components/Text";
+import { STATIC_VIZ_FONT_NAME } from "metabase/static-viz/constants/fonts";
 import { measureTextWidth } from "metabase/static-viz/lib/text";
 import { color as getColor } from "metabase/ui/colors";
 import { truncateText } from "metabase/viz-core";
@@ -59,7 +60,11 @@ export const Legend = ({
                     Number(style.size),
                     Number(style.weight),
                   ),
-                { size: fontSize, weight: fontWeight, family: "Lato" },
+                {
+                  size: fontSize,
+                  weight: fontWeight,
+                  family: STATIC_VIZ_FONT_NAME,
+                },
               )
             : originalName;
 

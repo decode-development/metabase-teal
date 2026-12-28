@@ -88,9 +88,14 @@ describe("calculateBottomLegend", () => {
   });
 
   it("wraps items onto further rows inside the plot, keeping every item", () => {
-    // Equal names make equal item widths, so the plot fits exactly two per row.
+    // Equal names make equal item widths, so the plot fits two per row. The extra
+    // pixel absorbs floating-point error: the layout compares an item's width with
+    // `plot - (item + margin)`, which is not exactly one item width for every font.
     const names = Array<string>(6).fill("Series");
-    const plot: PlotBounds = { left: 60, width: rowWidth(names.slice(0, 2)) };
+    const plot: PlotBounds = {
+      left: 60,
+      width: rowWidth(names.slice(0, 2)) + 1,
+    };
     const legend = calculateBottomLegend({
       items: makeItems(names),
       chartWidth: CHART_WIDTH,
@@ -109,7 +114,11 @@ describe("calculateBottomLegend", () => {
 
   it("centers each wrapped row within the plot", () => {
     const names = ["Series", "Series", "Series"];
-    const plot: PlotBounds = { left: 60, width: rowWidth(names.slice(0, 2)) };
+    // One pixel of slack, as in the wrapping test above.
+    const plot: PlotBounds = {
+      left: 60,
+      width: rowWidth(names.slice(0, 2)) + 1,
+    };
     const legend = calculateBottomLegend({
       items: makeItems(names),
       chartWidth: CHART_WIDTH,
@@ -117,7 +126,10 @@ describe("calculateBottomLegend", () => {
     });
 
     const [first, , third] = legend.items;
-    expect(first.left).toBeCloseTo(plot.left);
+    // A full row is centered too, so the pixel of slack shifts it by half a pixel.
+    expect(first.left).toBeCloseTo(
+      plot.left + (plot.width - rowWidth(names.slice(0, 2))) / 2,
+    );
     expect(third.left).toBeCloseTo(
       plot.left + (plot.width - itemWidth("Series")) / 2,
     );
