@@ -1,3 +1,4 @@
+/* eslint-disable metabase/no-color-literals */
 import type { MetabaseThemeV2 } from "../../types";
 import { LIGHT_THEME_ACCENT_COLORS } from "../accent-colors";
 import { getBaseColorsForThemeDefinitionOnly } from "../base-colors";
@@ -58,8 +59,8 @@ export const getLightTheme = (
     "background_surface-selected":
       "color-mix(in srgb, var(--mb-color-core-brand) 21%, transparent)",
     "background_surface-success": baseColors.palm[5],
-    "background_surface-warning": baseColors.dubloon[5],
-    "background_surface-warning-strong": baseColors.dubloon[20],
+    "background_surface-warning": "hsla(45.3, 93%, 88.8%, 1)",
+    "background_surface-warning-strong": "hsla(45.1, 77.7%, 84.7%, 1)",
     "border-brand": brand[10],
     "border-filter": baseColors.filter[20],
     "border-highlight": brand[60],
@@ -171,15 +172,15 @@ export const getLightTheme = (
     "button_label-subtle-warning-hover": baseColors.mango[80],
     "chart-axis": baseColors.orionAlpha[20],
     "core-blue-saturated": baseColors.ocean[60],
-    "core-brand": baseColors.blue[40],
+    "core-brand": "hsla(179.1, 64.2%, 20.8%, 1)",
     "core-brand-hover": brand[50],
     "core-filter": baseColors.octopus[50],
     "core-filter-strong": baseColors.filter[50],
     "core-gold": baseColors.gold,
     "core-green-saturated": baseColors.palm[60],
     "core-info": baseColors.orion[40],
-    "core-metabase_brand": baseColors.blue[40],
-    "core-metabase_brand-hover": baseColors.blue[30],
+    "core-metabase_brand": "hsla(179.1, 64.2%, 20.8%, 1)",
+    "core-metabase_brand-hover": baseColors.brand[30],
     "core-purple-saturated": baseColors.octopus[60],
     "core-red-saturated": baseColors.lobster[60],
     "core-summarize": baseColors.palm[50],
@@ -192,7 +193,7 @@ export const getLightTheme = (
     "feedback-positive": baseColors.palm[50],
     "feedback-positive-selected": baseColors.palm[60],
     "feedback-positive-strong": baseColors.palm[60],
-    "feedback-warning": baseColors.dubloon[30],
+    "feedback-warning": "hsla(45.15, 80.8%, 49.02%, 1)",
     "feedback-warning-strong": baseColors.mango[60],
     "icon-brand": brand[50], // Matches text-brand
     "icon-brand-inverse": brand[20],
@@ -205,12 +206,12 @@ export const getLightTheme = (
     "illustration-secondary-brand": brand[10],
     "illustration-tertiary-brand": brand[5],
     "input-background": baseColors.white, // Matches background_surface-primary
-    "input-focus": baseColors.blue[20],
+    "input-focus": baseColors.brand[20],
     "modal-border": baseColors.transparent,
     "modal-overlay": baseColors.blackAlpha[10],
-    "navbar-admin": baseColors.octopus[60],
-    "navbar-admin-inverse": baseColors.octopus[80],
-    "navbar-admin-secondary": baseColors.octopus[40],
+    "navbar-admin": "hsla(178.6, 95.7%, 9%, 1)",
+    "navbar-admin-inverse": "hsla(177.7, 100%, 5.1%, 1)",
+    "navbar-admin-secondary": "hsla(179.1, 64.2%, 20.8%, 1)",
     "segmented_control-hover": baseColors.orionAlpha[10],
     "segmented_control-pressed": baseColors.orionAlpha[20],
     "segmented_control-selected": baseColors.white,
