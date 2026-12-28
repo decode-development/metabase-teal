@@ -167,6 +167,19 @@
     (-> (channel.render/make-image-bundle :attachment png-bytes)
         (channel.render/image-bundle->attachment))))
 
+(defn- resolve-logo
+  "Resolve `context.application_logo_url` for email delivery: the logo we ship becomes an inline (`cid:`)
+  attachment rasterized in the brand color, as do uploaded data-URI logos; anything else stays a URL. The image is
+  written to `attachment-dir`. Returns `[notification-payload attachments]`, where `attachments` is empty unless an
+  inline image is needed."
+  [attachment-dir notification-payload]
+  (let [logo (email.logo/logo-bundle (get-in notification-payload [:context :application_logo_url]))]
+    [(cond-> notification-payload
+       (:image-src logo) (assoc-in [:context :application_logo_url] (:image-src logo)))
+     (if-let [attachment (:attachment logo)]
+       [(make-message-attachment attachment-dir (first attachment))]
+       [])]))
+
 (defn- construct-email
   ([subject recipients message]
    (construct-email subject recipients message nil))
@@ -222,6 +235,8 @@
                 notification_card
                 subscriptions
                 card]}     payload
+        [notification-payload
+         logo-attachments] (resolve-logo attachment_dir notification-payload)
         template           (or template (payload-type->default-template payload_type))
         timezone           (or (:timezone payload) (channel.render/defaulted-timezone card))
         rendered-card      (render-part timezone card_part {:channel.render/include-title? true
@@ -236,7 +251,7 @@
                              (:metadata_providers payload)
                              (email.result-attachment/metadata-providers [result-part]))
         result-attachments (email.result-attachment/result-attachment result-part download-level providers attachment_dir)
-        attachments        (concat [icon-attachment] card-attachments result-attachments)
+        attachments        (concat [icon-attachment] logo-attachments card-attachments result-attachments)
         html-content       (html (:content rendered-card))
         ;; card_part, not payload: find-goal-value reads the part's :result and :goal-values, which only card_part has
         goal               (when (#{:goal_above :goal_below} (keyword (:send_condition notification_card)))
@@ -298,6 +313,8 @@
                 parameters
                 top_level_parameters
                 dashboard]} payload
+        [notification-payload
+         logo-attachments]  (resolve-logo attachment_dir notification-payload)
         template            (or template (payload-type->default-template payload_type))
         timezone            (or (:timezone payload)
                                 (some->> dashboard_parts (some :card) channel.render/defaulted-timezone))
@@ -342,7 +359,7 @@
         card-attachments    (vals merged-attachments)
         pdf-attachment      (when include_pdf
                               (dashboard-pdf-attachment attachment_dir (:id dashboard) (:name dashboard) creator_id parameters dashboard_parts))
-        attachments         (cond-> (into [icon-attachment] result-attachments)
+        attachments         (cond-> (into (into [icon-attachment] logo-attachments) result-attachments)
                               (not attachment_only) (concat card-attachments)
                               pdf-attachment        (concat [pdf-attachment]))
         dashboard-content   (if-not attachment_only
@@ -399,15 +416,7 @@
                                                     [:template ::models.channel/ChannelTemplate]
                                                     [:recipients [:sequential ::models.notification/NotificationRecipient]]]]
   (assert (some? template) "Template is required for system event notifications")
-  (let [logo-url              (get-in notification-payload [:context :application_logo_url])
-        logo                  (email.logo/logo-bundle logo-url)
-        ;; Update context with the processed logo URL (cid: reference if data URI was converted)
-        updated-payload       (if (:image-src logo)
-                                (assoc-in notification-payload [:context :application_logo_url] (:image-src logo))
-                                notification-payload)
-        logo-attachment       (when (:attachment logo)
-                                [(make-message-attachment attachment_dir (first (:attachment logo)))])
-        attachments           logo-attachment]
+  (let [[updated-payload attachments] (resolve-logo attachment_dir notification-payload)]
     [(construct-email (channel.params/substitute-params (-> template :details :subject) updated-payload)
                       (notification-recipients->emails recipients updated-payload)
                       (render-message-body template updated-payload attachments)
