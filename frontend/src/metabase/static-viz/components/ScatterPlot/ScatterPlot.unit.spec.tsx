@@ -70,8 +70,10 @@ const setup = ({ width, height }: { width?: number; height?: number }) => {
 
 describe("static scatter plot legend", () => {
   it("sits below the plot, centered on it, and extends the image", () => {
+    // Wider than upstream's 540: this fork measures in Poppins, which is wider than
+    // Lato, so six series names no longer fit one row at 540.
     const { svgHeight, chartHeight, legendTop, plot, rows, itemNames } = setup({
-      width: 540,
+      width: 680,
       height: 360,
     });
 
