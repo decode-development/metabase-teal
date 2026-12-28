@@ -47,7 +47,22 @@
                                    [:monthly 12 nil :first]   true
                                    [:monthly 12 nil :last]    true
                                    [:monthly 12 "mon" :first] true
-                                   [:monthly 12 "fri" :last]  true}}
+                                   [:monthly 12 "fri" :last]  true
+                                   ;; a specific calendar day has no weekday, so pairing them is meaningless
+                                   [:monthly 12 "wed" :mid]   false}
+
+                                  "monthly, on a specific calendar day"
+                                  {[:monthly 12 nil :day-1]    true
+                                   [:monthly 12 nil :day-5]    true
+                                   [:monthly 12 nil "day-5"]   true
+                                   [:monthly 12 nil :day-15]   true
+                                   [:monthly 12 nil :day-28]   true
+                                   [:monthly 12 "mon" :day-5]  false
+                                   ;; days that don't occur in every month
+                                   [:monthly 12 nil :day-29]   false
+                                   [:monthly 12 nil :day-31]   false
+                                   [:monthly 12 nil :day-0]    false
+                                   [:monthly 12 nil :day-abc]  false}}
           [args expected]        args->expected]
     (testing group
       (testing (cons 'schedule-fits-type? args)
