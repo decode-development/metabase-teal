@@ -7,6 +7,7 @@ import {
 } from "metabase/viz-core";
 import type { ColorSettings } from "metabase-types/api/settings";
 
+import { STATIC_VIZ_FONT_FAMILY } from "../constants/fonts";
 import { createColorGetter } from "../lib/colors";
 
 import { measureTextHeight, measureTextWidth } from "./text";
@@ -55,7 +56,7 @@ export const createStaticRenderingContext = (
       measureTextHeight(
         typeof style.size === "number" ? style.size : parseInt(style.size),
       ),
-    fontFamily: "Lato, 'Helvetica Neue', Helvetica, Arial, sans-serif",
+    fontFamily: STATIC_VIZ_FONT_FAMILY,
     isStatic: true,
     theme: DEFAULT_VISUALIZATION_THEME,
   };

@@ -17,7 +17,7 @@
 (defn- sanitize-css-value
   "Remove characters that are unsafe in CSS values rendered inside a `<style>` block.
   Allows alphanumerics plus punctuation that appears in legitimate CSS values
-  (e.g. `#FF0000`, `1.5em`, `100%`, `1px solid black`, `Lato, \"Helvetica Neue\"`, `780px !important`, `3/2`)."
+  (e.g. `#FF0000`, `1.5em`, `100%`, `1px solid black`, `Poppins, \"Helvetica Neue\"`, `780px !important`, `3/2`)."
   [v]
   (-> v
       (str/replace #"[^\p{L}\p{N} #%.,!+\-/\"'()]" "")
@@ -106,7 +106,7 @@
 (defn font-style
   "Font family to use in rendered Pulses."
   []
-  {:font-family "Lato, \"Helvetica Neue\", Helvetica, Arial, sans-serif"})
+  {:font-family "Poppins, \"Helvetica Neue\", Helvetica, Arial, sans-serif"})
 
 (defn section-style
   "CSS style for a Pulse section."
@@ -200,8 +200,10 @@
 
 (defn- register-fonts! []
   (try
+    ;; Poppins is the fork's brand font (see README-TEAL.md). The browser loads it from the frontend build; AWT
+    ;; needs TrueType, which is why the `.ttf` files are vendored in `resources/fonts/pdf`.
     (doseq [style ["Regular" "Bold" "Black"]]
-      (register-font! (format "fonts/pdf/Lato-%s.ttf" style)))
+      (register-font! (format "fonts/pdf/Poppins-%s.ttf" style)))
     (catch Throwable e
       (let [message (str (trs "Error registering fonts: Metabase will not be able to send Pulses.")
                          " "
