@@ -105,13 +105,13 @@ function SidebarLinkIcon({ icon }: SidebarLinkIconProps) {
   const hasIconUrl = "iconUrl" in iconProps && iconProps.iconUrl;
 
   return (
-    <TreeNode.IconContainer transparent={false} c="core-brand">
+    <TreeNode.IconContainer transparent={false} className={S.icon}>
       {hasIconUrl ? (
         <EntityIcon
           name={iconProps.name}
           iconUrl={iconProps.iconUrl}
           size="1rem"
-          color="core-brand"
+          color="var(--sidebar-accent-color)"
           aria-hidden
         />
       ) : (

@@ -151,7 +151,7 @@ const SidebarCollectionLinkContent = forwardRef<
 
   const content = (
     <>
-      <TreeNode.IconContainer transparent={false} c="core-brand">
+      <TreeNode.IconContainer transparent={false} className={S.icon}>
         <Icon
           name={icon.name}
           color={icon.color}
@@ -179,7 +179,7 @@ const SidebarCollectionLinkContent = forwardRef<
       ref={ref}
     >
       <TreeNode.ExpandToggleButton
-        c="core-brand"
+        className={S.toggle}
         py="xxs"
         pl="xxxs"
         pr={0}

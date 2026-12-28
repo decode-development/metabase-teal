@@ -2,19 +2,41 @@
   padding-left: calc(var(--tree-depth) * 1rem);
   color: var(--mb-color-text-primary);
 
+  /* Teal: the foreground of the row's icon and expand toggle. Upstream hardcodes
+     core-brand, which sits on a core-brand tinted background once the row is
+     hovered or selected: teal-on-teal, which fails contrast on the dark theme.
+     `.icon` and `.toggle` below read this property, so they follow the row's
+     state. */
+  --sidebar-accent-color: var(--mb-color-core-brand);
+
   &:has(.link:focus, .button:focus) {
     outline: 2px solid var(--mb-color-input-focus);
     outline-offset: -2px;
   }
 
   &:hover {
-    color: var(--mb-color-core-brand);
+    /* Teal: text-selected is white in dark mode and the neutral text colour in
+       light mode, so it stays legible on the brand-tinted background. */
+    --sidebar-accent-color: var(--mb-color-text-selected);
+
+    color: var(--mb-color-text-selected);
     background-color: var(--mb-color-background_surface-brand-subtle-hover);
   }
 }
 
+/* Teal: Mantine's `c` prop only takes colour tokens, so the icon and toggle take
+   their colour from here instead. The descendant selector outranks TreeNode's
+   own `color: inherit` on its expand toggle, whatever order the CSS loads in. */
+.nodeRoot .icon,
+.nodeRoot .toggle {
+  color: var(--sidebar-accent-color);
+}
+
 .selected {
-  color: var(--mb-color-core-brand);
+  /* Teal: see .nodeRoot:hover. */
+  --sidebar-accent-color: var(--mb-color-text-selected);
+
+  color: var(--mb-color-text-selected);
   background-color: var(--mb-color-background_surface-brand-subtle);
 }
 
