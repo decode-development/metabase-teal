@@ -3,6 +3,7 @@
   (:require
    [metabase.lib.schema.id :as lib.schema.id]
    [metabase.parameters.schema :as parameters.schema]
+   [metabase.util.cron :as u.cron]
    [metabase.util.i18n :refer [tru]]
    [metabase.util.malli :as mu]
    [metabase.util.malli.registry :as mr]
@@ -144,10 +145,16 @@
   [:enum "sun" "mon" "tue" "wed" "thu" "fri" "sat"])
 
 (mr/def ::pulse-channel.schedule-frame-name
-  [:enum "first" "mid" "last"])
+  "`first`, `mid` (the 15th) and `last`, plus `day-1` to `day-28` for a specific calendar day. Built from the same
+  source as the cron conversion, `metabase.util.cron/calendar-day-frames`, so the two cannot drift apart."
+  (into [:enum "first" "mid" "last"] u.cron/calendar-day-frames))
+
+(def ^:private schedule-frames
+  "The schedule frames a monthly schedule takes, as keywords."
+  (into #{:first :mid :last} (map keyword) u.cron/calendar-day-frames))
 
 (mr/def ::pulse-channel.schedule-frame
-  [:or ::pulse-channel.schedule-frame-name [:enum :first :mid :last]])
+  [:or ::pulse-channel.schedule-frame-name (into [:enum :first :mid :last] (map keyword) u.cron/calendar-day-frames)])
 
 (defn schedule-fits-type?
   "Whether the hour, day and frame of the PulseChannel `channel` are those its `:schedule_type` takes."
@@ -160,8 +167,10 @@
       :daily   hour?
       :weekly  (and hour? day?)
       :monthly (and hour?
-                    (contains? #{:first :mid :last} frame)
-                    (or (not= :mid frame) (nil? schedule_day)))
+                    (contains? schedule-frames frame)
+                    ;; `first` and `last` may name a weekday, e.g. "the first Monday". A specific calendar day,
+                    ;; `mid` (the 15th) or `day-5`, has no weekday.
+                    (or (contains? #{:first :last} frame) (nil? schedule_day)))
       false)))
 
 (defn check-schedule

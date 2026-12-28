@@ -2,7 +2,7 @@
 
 A custom-branded fork of [Metabase](https://github.com/metabase/metabase) (OSS edition), maintained under the terms of the [AGPL v3 license](LICENSE-AGPL.txt).
 
-No functional changes are made to the core Metabase product. All upstream features, connectors, and APIs are preserved as-is.
+Changes are limited to branding plus one additive scheduling option (see [Functional changes](#functional-changes)). All upstream features, connectors, and APIs are preserved as-is — nothing upstream offers is removed or altered.
 
 ---
 
@@ -52,6 +52,44 @@ Upstream colours the selected/hover sidebar item's text and icon with the brand 
 - `frontend/src/metabase/nav/components/MainNavbar/CollectionTree/CollectionTreeNodeList/SidebarCollectionLink/SidebarCollectionLink.tsx`
 
 These are shared upstream components (not isolated Teal files), so they can conflict on a sync if upstream restyles the navbar — see [Resolving a sync conflict](#resolving-a-sync-conflict).
+
+---
+
+## Functional changes
+
+### Monthly subscriptions on any day of the month
+
+Upstream's monthly schedule picker offers only three days of the month: **First**, **15th (Midpoint)**, and **Last**. We sync data and refresh dashboards on the 3rd of the month and notify clients a couple of days later, so we need to pick an arbitrary day. The picker now offers **every day from the 1st to the 28th**.
+
+Days 29–31 are deliberately excluded: they don't occur in every month, so a subscription set to the 30th would silently skip February. Capping at 28 means a monthly subscription always fires.
+
+**Wire format.** The existing `pulse_channel.schedule_frame` column carries a new family of values, `day-1` … `day-28`, alongside the upstream `first` / `mid` / `last`:
+
+| `schedule_frame` | Meaning | Cron day-of-month |
+|---|---|---|
+| `first` | 1st, or "first \<weekday\>" when `schedule_day` is set | `1` or `<dow>#1` |
+| `last` | Last day, or "last \<weekday\>" when `schedule_day` is set | `L` or `<dow>L` |
+| `mid` | 15th | `15` |
+| `day-5` | 5th | `5` |
+
+`day-N` frames are mutually exclusive with `schedule_day` — a specific calendar day has no weekday — so selecting one hides the weekday dropdown, exactly as `mid` already did. The 15th keeps the `mid` value rather than gaining a duplicate `day-15`, so existing subscriptions are untouched. No database migration is needed: the column is already `varchar(32)`.
+
+**Modified files:**
+- `src/metabase/util/cron.clj` — the `schedule_frame` schema, and both directions of the cron conversion
+- `src/metabase/pulse/schema.clj` — the frame names the API and model accept, and `schedule-fits-type?`, which rejects a weekday on a `day-N` frame. Built from `calendar-day-frames` in `cron.clj`, so the schemas and the cron conversion cannot drift apart
+- `frontend/src/metabase/utils/schedule-frame.ts` — **new**, all of the shared frame logic
+- `frontend/src/metabase-types/api/settings.ts` — `ScheduleFrameType`
+- `frontend/src/metabase/utils/time-dayjs.ts` — `formatFrame`, the shared schedule label
+- `frontend/src/metabase/notifications/pulse/subscription-formatting.ts` — the summary sentence, which reads "monthly on the 5th at 3:00 PM" for a `day-N` frame, and "15th" (not "15th (Midpoint)") for `mid`. Upstream also had a title variant, `formatSubscriptionSchedule`, which carried the same wording until 0.65.4 removed it as unused
+- `frontend/src/metabase/common/components/Schedule/{Schedule.tsx,cron.ts,domain/schedule.ts}` — the schedule component. Upstream deleted its older `SchedulePicker` in 0.64 and moved dashboard subscriptions onto this one, so the day picker now lives here. `Schedule` takes an `allowCalendarDays` prop that adds days 1-28 to the monthly select; only the email and Slack subscription sidebars set it. Everywhere else (question alerts, transform jobs, database sync and cache schedules) it is off and the select keeps upstream's first, 15th and last. `cron.ts` and `domain/schedule.ts` handle `day-N` regardless of the prop, so such a value is converted to and from cron and never has a weekday attached.
+
+Day labels are localized ordinals produced by dayjs' `Do` token, so they follow the user's locale. Locales whose dayjs build has no ordinal form fall back to the bare number.
+
+> **⚠️ Before rolling back to an unpatched build**, clear the new values first:
+> ```sql
+> UPDATE pulse_channel SET schedule_frame = 'first' WHERE schedule_frame LIKE 'day-%';
+> ```
+> Unpatched code rejects `day-N` as an invalid frame while building Quartz triggers at startup, and that loop is not error-isolated — a single unrecognised row stops triggers being created for **all** dashboard subscriptions. This also applies if a sync conflict is ever resolved by dropping this commit.
 
 ---
 
