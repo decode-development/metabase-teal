@@ -155,11 +155,11 @@ Two kinds of ref produce images:
 | Ref | Follows | Rebased | Image tags | Used for |
 |-----|---------|---------|------------|----------|
 | `master` | the newest upstream release | daily, automatically | `:vX.Y.Z` and `:latest` | trying the newest release |
-| `teal-lts-vX.Y.Z` | one upstream LTS release line | by hand, per patch release | `:vX.Y.Z` only | production |
+| `teal-lts-vX.Y.Z` | one upstream LTS release line | daily, automatically, as a new branch per patch release | `:vX.Y.Z` only | production |
 
 The newest upstream release is often not an LTS one. Upstream supports an LTS release for at least 14 months and other releases for about two (see [Metabase's version support](https://www.metabase.com/version-support)), and `master` moves to each new release as it ships. Production therefore pins an image built from a release-line branch, never `:latest`.
 
-The daily sync only touches `master`. To move a release line to a new patch release, rebase its branch by hand and dispatch the publish workflow on it. From `vX.Y.A` to `vX.Y.B`:
+Each lane has its own daily sync: [`teal-sync-upstream-release.yml`](#upstream-sync--teal-sync-upstream-releaseyml) moves `master`, and [`teal-sync-upstream-lts.yml`](#lts-release-line-sync--teal-sync-upstream-ltsyml) moves the release line. The commands below are what the LTS sync does, for catching up by hand or finishing a conflict. From `vX.Y.A` to `vX.Y.B`:
 
 ```bash
 git fetch origin && git fetch upstream tag vX.Y.B --no-tags
@@ -171,6 +171,8 @@ gh workflow run teal-docker-publish.yml --ref teal-lts-vX.Y.B -f version=vX.Y.B
 ```
 
 A new branch per patch release leaves the previous release's branch intact, so its image can always be rebuilt. A conflict is resolved as under [Resolving a sync conflict](#resolving-a-sync-conflict).
+
+The LTS sync stays on the one line set by `LTS_LINE`. The first release of the next LTS line restructures code we patch, so port it by hand (`master` is the natural starting point), cut the first `teal-lts-v<new line>.*` branch from the result, and only then change `LTS_LINE`.
 
 ---
 
@@ -189,7 +191,7 @@ Metabase upstream ships ~100 GitHub Actions workflows. On a fork, all of them ar
 
 ### Upstream Sync — `teal-sync-upstream-release.yml`
 
-Daily, rebases this fork's Teal commits on `master` onto the latest upstream release tag (see [Upstream](#upstream)). Release-line branches are not touched (see [Release lines](#release-lines)).
+Daily, rebases this fork's Teal commits on `master` onto the latest upstream release tag (see [Upstream](#upstream)). Release-line branches are handled by [`teal-sync-upstream-lts.yml`](#lts-release-line-sync--teal-sync-upstream-ltsyml) (see [Release lines](#release-lines)).
 
 | Outcome | Result |
 |---------|--------|
@@ -252,6 +254,25 @@ Two branding conflicts need more than picking a side. If upstream changes the La
 
 The next daily run (or a re-run) goes green once `<TAG>` is on `master`.
 
+### LTS Release-Line Sync — `teal-sync-upstream-lts.yml`
+
+Daily, keeps the release line production runs current. It finds the newest published upstream patch release on the line set by `LTS_LINE` at the top of the file (for example `0.64`), takes the newest `teal-lts-v<line>.*` branch, rebases its Teal commits onto that release and pushes the result as a **new** branch, `teal-lts-<tag>`. It then dispatches the publish workflow on the new branch, with the tag as the version. Only published, non-prerelease `v0.<line>.N` tags count; the Enterprise `v1.x` tags are ignored.
+
+| Outcome | Result |
+|---------|--------|
+| A branch for the newest release already exists | Nothing to do |
+| Clean rebase | `teal-lts-<tag>` is pushed (never force-pushed, so the previous branch stays intact) and the image build starts; `:latest` is not touched |
+| Conflicts | The rebase is aborted and the **job fails**, with the commands to resolve it on the release-line branch in the job summary |
+| Branch pushed but image build not started | The **job fails** with the dispatch command in the job summary. The next run sees the branch and treats it as synced, so run that command by hand |
+
+**Trigger:** Daily at 06:30 UTC, half an hour after the latest-release sync, and available as a manual trigger.
+
+**Requires:** The same `SYNC_TOKEN` as the latest-release sync. The Teal commits include workflow files, and only a token with **Workflows** permission may push those. The image build is started with the job's own token, because `workflow_dispatch` is one of the few events that `GITHUB_TOKEN` is allowed to trigger.
+
+**It does not deploy.** Production changes only when `metabase_image` is bumped in `hjn-tf`; the sync only has the image ready.
+
+An LTS conflict is resolved like any other (see [Resolving a sync conflict](#resolving-a-sync-conflict) for textual versus structural conflicts), but on the release-line branch: the job summary prints the commands, which push a new `teal-lts-<tag>` branch and dispatch the build. There is no force-push and no backup tag, because nothing existing is rewritten.
+
 ### Docker Publishing — `teal-docker-publish.yml`
 
 Builds the Metabase OSS image from the root `Dockerfile` and publishes it to the GitHub Container Registry (GHCR).
@@ -263,7 +284,7 @@ docker pull ghcr.io/decode-development/metabase-teal:v0.64.14  # specific versio
 
 **Triggers:**
 - Push to `master` — the clean-sync path force-pushes `master`, which fires this build. (We can't trigger on the release tag: GitHub only runs a workflow that exists at the pushed ref, and the upstream tag commit carries no Teal workflow files.)
-- Manual dispatch — builds whichever ref it is dispatched on, labelled with the `version` input. The input is optional on `master` (it defaults to the latest upstream release) and **required on any other ref**, such as a release-line branch (see [Release lines](#release-lines)).
+- Manual dispatch — builds whichever ref it is dispatched on, labelled with the `version` input. The input is optional on `master` (it defaults to the latest upstream release) and **required on any other ref**, such as a release-line branch (see [Release lines](#release-lines)). The LTS sync dispatches it this way for each new release-line branch.
 
 > **Note:** The image is always built from a branded, rebased tip — `master` on a push, or the dispatched ref — never from the upstream tag commit, because the tag itself carries no Teal branding. The `version` only labels the image; the content is that ref's tip. `:latest` moves only for `master`, so a release-line build never overwrites it.
 

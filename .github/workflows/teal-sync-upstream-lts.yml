@@ -1,0 +1,242 @@
+name: Sync Upstream Metabase LTS
+
+# Keeps the release line production runs current. Each time upstream publishes a
+# new patch release on the LTS line (LTS_LINE below), the Teal commits of the
+# newest teal-lts-* branch are rebased onto it and pushed as a NEW branch,
+# teal-lts-<tag>, and a branded image is published from that branch.
+#
+# This is the counterpart of teal-sync-upstream-release.yml, which tracks the
+# newest upstream release on master. The two do not interact: they rebase
+# different branches and anchor on each branch's own "Apply Teal branding" commit.
+#
+# - Clean rebase: the new branch is pushed (never force-pushed; the previous
+#   release's branch stays intact, so its image can always be rebuilt) and
+#   teal-docker-publish.yml is dispatched on it. Nothing is deployed: production
+#   changes only when metabase_image is bumped in hjn-tf.
+# - Conflicts: the job fails loudly with a resolution runbook in its summary and
+#   an ::error:: annotation, so the failure notification surfaces it.
+#
+# Moving to the next LTS line is a manual port, not a change to LTS_LINE alone:
+# the first release of a new line restructures code we patch, so the Teal commits
+# have to be re-ported by hand (as master was for 0.66).
+#
+# Requires a SYNC_TOKEN secret: a fine-grained PAT scoped to this repo with
+# Contents and Workflows read/write permissions. The Teal commits include workflow
+# files, and only a token with Workflows permission may push those. The image build
+# is started with workflow_dispatch using the job's own token, which is one of the
+# few events GITHUB_TOKEN is allowed to trigger.
+
+on:
+  schedule:
+    - cron: "30 6 * * *" # daily at 06:30 UTC, after the latest-release sync at 06:00
+  workflow_dispatch:
+
+env:
+  # The upstream LTS release line production runs, as MAJOR.MINOR.
+  LTS_LINE: "0.64"
+
+concurrency:
+  group: teal-sync-upstream-lts
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync upstream LTS patch release
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      actions: write
+
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v6
+        with:
+          ref: master
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Find the newest upstream patch release on the LTS line
+        id: upstream
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          # OSS releases are tagged v0.x; the v1.x tags are Enterprise builds.
+          PATTERN="^v$(echo "$LTS_LINE" | sed 's/\./\\./g')\.[0-9]+$"
+          RELEASES=$(gh api --paginate "repos/metabase/metabase/releases?per_page=100" \
+            --jq '.[] | select(.prerelease == false and .draft == false) | .tag_name')
+          TAG=$(grep -E "$PATTERN" <<<"$RELEASES" | sort -V | tail -1)
+          if [[ -z "$TAG" ]]; then
+            echo "::error::Could not find a published upstream release on the $LTS_LINE line"
+            exit 1
+          fi
+          git remote add upstream https://github.com/metabase/metabase.git
+          git fetch upstream tag "$TAG" --no-tags
+
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Newest upstream release on $LTS_LINE: $TAG"
+
+      - name: Find the current release-line branch
+        id: current
+        run: |
+          # The newest teal-lts-v<line>.* branch is the one we rebase from.
+          BRANCH=$(git branch -r --list "origin/teal-lts-v${LTS_LINE}.*" | sed 's#^ *origin/##' | sort -V | tail -1)
+          if [[ -z "$BRANCH" ]]; then
+            echo "::error::No teal-lts-v${LTS_LINE}.* branch exists to rebase from"
+            exit 1
+          fi
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "version=${BRANCH#teal-lts-}" >> "$GITHUB_OUTPUT"
+          echo "Current release-line branch: $BRANCH"
+
+      - name: Check sync status
+        id: status
+        run: |
+          TAG="${{ steps.upstream.outputs.release_tag }}"
+          CURRENT="${{ steps.current.outputs.version }}"
+
+          # Version order, not equality: if the newest branch is already at or past
+          # the newest published tag there is nothing to do.
+          NEWEST=$(printf '%s\n%s\n' "$TAG" "$CURRENT" | sort -V | tail -1)
+          if [[ "$NEWEST" == "$CURRENT" ]]; then
+            echo "result=already-synced" >> "$GITHUB_OUTPUT"
+            echo "$CURRENT is already at or past $TAG — nothing to do."
+          else
+            echo "result=needs-sync" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Rebase Teal commits onto the new patch release
+        if: steps.status.outputs.result == 'needs-sync'
+        id: rebase
+        run: |
+          TAG="${{ steps.upstream.outputs.release_tag }}"
+          CURRENT_BRANCH="${{ steps.current.outputs.branch }}"
+
+          # The upstream commit our Teal commits currently sit on: the parent of the
+          # "Apply Teal branding" commit, which is always the foundation of the stack.
+          # Do NOT use `git merge-base`: it would replay every upstream commit since
+          # the lines diverged. Rebasing (OLD_BASE..branch] replays only our commits.
+          git checkout -B sync-work "origin/$CURRENT_BRANCH"
+          TEAL_ROOT=$(git log --format='%H' -F --grep='Apply Teal branding' sync-work | tail -1)
+          if [[ -z "$TEAL_ROOT" ]]; then
+            echo "::error::Could not locate the base Teal commit ('Apply Teal branding') on $CURRENT_BRANCH."
+            exit 1
+          fi
+          OLD_BASE="${TEAL_ROOT}~1"
+          STACK_SIZE=$(git rev-list --count "$OLD_BASE"..sync-work)
+          echo "old_base=$OLD_BASE" >> "$GITHUB_OUTPUT"
+          echo "Rebasing $STACK_SIZE Teal commit(s) from $OLD_BASE onto $TAG."
+
+          if git rebase --onto "$TAG" "$OLD_BASE" sync-work; then
+            # Guard against dragging upstream history along: the new branch must be
+            # exactly our stack on top of the tag, no more and no fewer commits.
+            NEW_SIZE=$(git rev-list --count "$TAG"..sync-work)
+            if [[ "$NEW_SIZE" != "$STACK_SIZE" ]]; then
+              echo "::error::Rebased branch has $NEW_SIZE commits on $TAG but the stack has $STACK_SIZE — refusing to push."
+              exit 1
+            fi
+            echo "outcome=clean" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "conflicts<<EOF"
+              git diff --name-only --diff-filter=U
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+            git rebase --abort
+            echo "outcome=conflicts" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push the new branch and publish its image
+        id: land
+        if: steps.status.outputs.result == 'needs-sync' && steps.rebase.outputs.outcome == 'clean'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.upstream.outputs.release_tag }}"
+          NEW_BRANCH="teal-lts-$TAG"
+
+          # A plain push of a new branch: it fails, rather than overwrites, if the
+          # branch already exists. SYNC_TOKEN (the checkout credentials) is required
+          # because the stack contains workflow files.
+          git push origin "sync-work:refs/heads/$NEW_BRANCH"
+
+          # The branch can take a moment to become dispatchable, so retry.
+          for attempt in 1 2 3 4 5; do
+            if gh workflow run teal-docker-publish.yml -R "$GITHUB_REPOSITORY" --ref "$NEW_BRANCH" -f version="$TAG"; then
+              echo "::notice::Pushed $NEW_BRANCH and started the image build for $TAG. Production is unchanged until metabase_image is bumped in hjn-tf."
+              exit 0
+            fi
+            echo "Dispatch attempt $attempt failed; retrying in 10s"
+            sleep 10
+          done
+
+          {
+            echo "### Branch pushed, image build not started"
+            echo ""
+            echo "\`$NEW_BRANCH\` was pushed but the publish workflow could not be dispatched. Start it by hand:"
+            echo '```bash'
+            echo "gh workflow run teal-docker-publish.yml --ref $NEW_BRANCH -f version=$TAG"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Pushed $NEW_BRANCH but could not start its image build — see the job summary."
+          exit 1
+
+      - name: Report conflicts and fail
+        if: steps.status.outputs.result == 'needs-sync' && steps.rebase.outputs.outcome == 'conflicts'
+        env:
+          CONFLICTS: ${{ steps.rebase.outputs.conflicts }}
+          OLD_BASE: ${{ steps.rebase.outputs.old_base }}
+        run: |
+          TAG="${{ steps.upstream.outputs.release_tag }}"
+          CURRENT_BRANCH="${{ steps.current.outputs.branch }}"
+
+          # Issues are disabled on this fork, so surface the conflict by failing
+          # the job: the runbook lands in the job summary and the ::error::
+          # annotation drives the failure notification.
+          {
+            echo "### LTS sync conflict — manual rebase required"
+            echo ""
+            echo "Rebasing the Teal commits of \`$CURRENT_BRANCH\` onto upstream release \`$TAG\` hit conflicts. A patch release on the LTS line rarely touches the files we patch, so read the conflict before resolving it."
+            echo ""
+            echo "#### Files with conflicts"
+            echo '```'
+            echo "$CONFLICTS"
+            echo '```'
+            echo ""
+            echo "#### Resolve and publish"
+            echo '```bash'
+            echo "git fetch origin"
+            echo "git remote add upstream https://github.com/metabase/metabase.git 2>/dev/null || true"
+            echo "git fetch upstream tag $TAG --no-tags"
+            echo "git checkout -b teal-lts-$TAG origin/$CURRENT_BRANCH"
+            echo ""
+            echo "# Replay our commits onto the new release:"
+            echo "git rebase --onto $TAG $OLD_BASE"
+            echo "# ...resolve the <<<<<<< markers, then: git add -A && git rebase --continue"
+            echo ""
+            echo "git push -u origin teal-lts-$TAG"
+            echo "gh workflow run teal-docker-publish.yml --ref teal-lts-$TAG -f version=$TAG"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "::error::Rebasing $CURRENT_BRANCH onto $TAG hit conflicts — see the job summary for the resolution runbook."
+          exit 1
+
+      - name: Summary
+        if: always() && steps.rebase.outputs.outcome != 'conflicts'
+        run: |
+          TAG="${{ steps.upstream.outputs.release_tag }}"
+          RESULT="${{ steps.status.outputs.result }}"
+          LANDED="${{ steps.land.outcome }}"
+
+          if   [[ "$RESULT" == "already-synced" ]]; then
+            echo "### Already up to date" >> "$GITHUB_STEP_SUMMARY"
+            echo "The release-line branch is already at or past $TAG — no action taken." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$LANDED" == "success" ]]; then
+            echo "### Synced automatically" >> "$GITHUB_STEP_SUMMARY"
+            echo "Teal commits rebased onto $TAG and pushed as \`teal-lts-$TAG\` — image build started. Production is unchanged until \`metabase_image\` is bumped in hjn-tf." >> "$GITHUB_STEP_SUMMARY"
+          fi
